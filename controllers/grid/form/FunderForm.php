@@ -86,6 +86,8 @@ class FunderForm extends Form {
 
         // Add form checks
         $this->addCheck(new FormValidator($this, 'funderNameIdentification', 'required', 'plugins.generic.funding.funderNameIdentificationRequired'));
+        // The name part must not be empty, e.g. a bare "[http://dx.doi.org/10.13039/...]"
+        $this->addCheck(new FormValidatorCustom($this, 'funderNameIdentification', 'required', 'plugins.generic.funding.funderNameIdentificationRequired', fn () => $this->getFunderName() !== ''));
         $this->addCheck(new FormValidatorPost($this));
         $this->addCheck(new FormValidatorCSRF($this));
         if ($this->plugin->getSetting($contextId, 'enableGrantIdValidation')) {
@@ -176,16 +178,13 @@ class FunderForm extends Form {
             $funder->setSubmissionId($this->submissionId);
         }
 
-        $funderName = '';
         $funderIdentification = '';
         $funderNameIdentification = $this->getData('funderNameIdentification');
         $subOrganizationNameIdentification = $this->getData('subsidiaryOption');
         if ($funderNameIdentification != ''){
-            $funderName = trim(preg_replace('/\s*\[.*?\]\s*/ ', '', $funderNameIdentification));
             if (preg_match('/\[(.*?)\]/', $funderNameIdentification, $output)) {
                 $funderIdentification = $output[1];
                 if ($subOrganizationNameIdentification != ''){
-                    $funderName = trim(preg_replace('/\s*\[.*?\]\s*/ ', '', $subOrganizationNameIdentification));
                     $doiPrefix = '';
                     if (preg_match('/(http:\/\/dx\.doi\.org\/10\.\d{5}\/)(.+)/', $funderIdentification, $output)) {
                         $doiPrefix = $output[1];
@@ -196,7 +195,7 @@ class FunderForm extends Form {
                 }
             }
         }
-        $funder->setFunderName($funderName);
+        $funder->setFunderName($this->getFunderName());
         $funder->setFunderIdentification($funderIdentification);
 
         if ($funderId) {
@@ -217,5 +216,19 @@ class FunderForm extends Form {
             $funderAwardDao->insertObject($funderAward);
         }
         return $funderId;
+    }
+
+    /**
+     * Get the funder name as execute() stores it: the selected sub-organization's
+     * name for a registry funder, otherwise the name part of the funder field.
+     */
+    private function getFunderName(): string
+    {
+        $funderNameIdentification = (string) $this->getData('funderNameIdentification');
+        $subOrganizationNameIdentification = (string) $this->getData('subsidiaryOption');
+        $nameIdentification = preg_match('/\[(.*?)\]/', $funderNameIdentification) && $subOrganizationNameIdentification !== ''
+            ? $subOrganizationNameIdentification
+            : $funderNameIdentification;
+        return trim(preg_replace('/\s*\[.*?\]\s*/', '', $nameIdentification));
     }
 }
